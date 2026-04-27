@@ -1,0 +1,5 @@
+{
+  "name": "claude-forest-atlas",
+  "description": "Forest Atlas: importance-ordered tree synthesis with information-theoretic pruning. Builds multi-resolution document summaries from importance-ranked spanning forests.",
+  "author": {"name": "Ethycs"}
+}
