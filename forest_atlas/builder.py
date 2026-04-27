@@ -70,14 +70,14 @@ class ForestBuilder:
         logger.info(f"Forest: selected {len(roots)} roots from {len(segments)} segments")
 
         assigned: Set[str] = set()
-        trees: List[AtlasTree] = []
         node_to_tree: Dict[str, int] = {}
         undirected = graph.to_undirected(as_view=True)
 
+        # Initialize all trees simultaneously with their roots
+        tree_data: List[dict] = []
         for tree_id, root_id in enumerate(roots):
             if root_id in assigned:
                 continue
-
             root_node = AtlasTreeNode(
                 segment_id=root_id,
                 importance=importance.get(root_id, 0.0),
@@ -85,32 +85,54 @@ class ForestBuilder:
             )
             assigned.add(root_id)
             node_to_tree[root_id] = tree_id
-            node_map: Dict[str, AtlasTreeNode] = {root_id: root_node}
+            node_map = {root_id: root_node}
             frontier: List[Tuple[float, str, str, Optional[EdgeType]]] = []
-
             self._push_neighbors(graph, undirected, root_id, importance, assigned, frontier)
+            tree_data.append({
+                "tree_id": tree_id,
+                "root": root_node,
+                "node_map": node_map,
+                "frontier": frontier,
+            })
 
-            while frontier:
-                neg_weight, child_id, parent_id, edge_type = heapq.heappop(frontier)
-                if child_id in assigned:
-                    continue
+        # Round-robin Prim's: each tree claims one node per round.
+        # This prevents the first tree from absorbing everything in
+        # a connected graph. Each root grows outward at the same rate.
+        active = True
+        while active:
+            active = False
+            for td in tree_data:
+                frontier = td["frontier"]
+                node_map = td["node_map"]
+                tree_id = td["tree_id"]
 
-                parent_node = node_map[parent_id]
-                child_node = AtlasTreeNode(
-                    segment_id=child_id,
-                    importance=importance.get(child_id, 0.0),
-                    depth=parent_node.depth + 1,
-                    edge_type_to_parent=edge_type,
-                )
-                parent_node.children.append(child_node)
-                node_map[child_id] = child_node
-                assigned.add(child_id)
-                node_to_tree[child_id] = tree_id
-                self._push_neighbors(graph, undirected, child_id, importance, assigned, frontier)
+                # Try to claim one node for this tree
+                claimed = False
+                while frontier and not claimed:
+                    neg_weight, child_id, parent_id, edge_type = heapq.heappop(frontier)
+                    if child_id in assigned:
+                        continue
 
+                    parent_node = node_map[parent_id]
+                    child_node = AtlasTreeNode(
+                        segment_id=child_id,
+                        importance=importance.get(child_id, 0.0),
+                        depth=parent_node.depth + 1,
+                        edge_type_to_parent=edge_type,
+                    )
+                    parent_node.children.append(child_node)
+                    node_map[child_id] = child_node
+                    assigned.add(child_id)
+                    node_to_tree[child_id] = tree_id
+                    self._push_neighbors(graph, undirected, child_id, importance, assigned, frontier)
+                    claimed = True
+                    active = True
+
+        trees = []
+        for td in tree_data:
             tree = AtlasTree(
-                root=root_node, tree_id=tree_id,
-                root_importance=importance.get(root_id, 0.0),
+                root=td["root"], tree_id=td["tree_id"],
+                root_importance=importance.get(td["root"].segment_id, 0.0),
             )
             tree.recompute_metadata()
             trees.append(tree)
