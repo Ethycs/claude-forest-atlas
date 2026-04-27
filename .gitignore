@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.pixi/
+pixi.lock
+dist/
+build/
