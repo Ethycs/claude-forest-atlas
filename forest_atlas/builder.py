@@ -210,9 +210,20 @@ class ForestBuilder:
         return roots
 
     def _redundancy_discount(self, importance, segments, graph):
-        token_sets: Dict[str, Set[str]] = {}
-        for sid, seg in segments.items():
-            token_sets[sid] = {t.lower() for t in seg.content.split() if len(t) > 2}
+        """
+        IDF-weighted redundancy discount.
+
+        Instead of raw Jaccard overlap, weights shared terms by their
+        inverse segment frequency. A shared rare term (high IDF) causes
+        more discount than a shared common term.
+
+        This is the information-theoretically correct discount:
+            overlap(s, covered) = sum_{w in s cap covered} IDF(w) / sum_{w in s} IDF(w)
+
+        which measures what fraction of s's INFORMATION (not just tokens)
+        is already covered.
+        """
+        idf, token_sets = self.importance_calculator.compute_idf(segments)
 
         discounted = dict(importance)
         covered_tokens: Set[str] = set()
@@ -220,7 +231,9 @@ class ForestBuilder:
             tokens = token_sets.get(sid, set())
             if not tokens:
                 continue
-            overlap = len(tokens & covered_tokens) / len(tokens) if covered_tokens else 0.0
+            overlap = self.importance_calculator.idf_weighted_overlap(
+                tokens, covered_tokens, idf
+            )
             discounted[sid] = importance[sid] * (1.0 - 0.5 * overlap)
             covered_tokens |= tokens
         return discounted
